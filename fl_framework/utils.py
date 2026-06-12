@@ -36,8 +36,9 @@ def save_results(results, save_dir='results', filename='results.json'):
     if os.path.exists(filepath):
         with open(filepath, 'r') as f:
             existing = json.load(f)
-        existing.update(results)
-        results = existing
+        if existing is not None:
+            existing.update(results)
+            results = existing
     
     with open(filepath, 'w') as f:
         json.dump(results, f, indent=4)

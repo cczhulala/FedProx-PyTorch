@@ -68,13 +68,17 @@ class BaseFed(ABC):
     def global_test(self, test_fn):
         print('\n=== Global Test ===')
         self.global_model.eval()
+        results = {}
         if hasattr(self.args, 'clients'):
             for client_name in self.args.clients:
                 self.global_model.name = client_name
                 print(f'Testing on {client_name}:')
-                test_fn(self.args, self.global_model)
+                res = test_fn(self.args, self.global_model)
+                results[client_name] = res
         else:
-            test_fn(self.args, self.global_model)
+            res = test_fn(self.args, self.global_model)
+            results['global'] = res
+        return results
 
     def save_model(self, path):
         torch.save(self.global_model.state_dict(), path)
