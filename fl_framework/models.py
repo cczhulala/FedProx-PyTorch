@@ -1,7 +1,7 @@
 # -*- coding:utf-8 -*-
 """
-Model Registry Module
-Supports multiple neural network architectures
+Model Registry
+Supports multiple neural network architectures for federated learning
 """
 import torch
 import torch.nn as nn
@@ -20,9 +20,6 @@ def register_model(name):
 class BaseModel(nn.Module):
     def __init__(self):
         super().__init__()
-        self.data_size = 0
-        self.client_id = -1
-        self.name = 'base'
 
 
 @register_model('mlp')
@@ -32,13 +29,12 @@ class MLP(BaseModel):
         self.fc1 = nn.Linear(input_dim, hidden_dim)
         self.fc2 = nn.Linear(hidden_dim, hidden_dim)
         self.fc3 = nn.Linear(hidden_dim, output_dim)
-    
+
     def forward(self, x):
         x = x.view(x.size(0), -1)
         x = F.relu(self.fc1(x))
         x = F.relu(self.fc2(x))
-        x = self.fc3(x)
-        return x
+        return self.fc3(x)
 
 
 @register_model('cnn')
@@ -49,14 +45,13 @@ class CNN(BaseModel):
         self.conv2 = nn.Conv2d(32, 64, kernel_size=5, padding=2)
         self.fc1 = nn.Linear(64 * 7 * 7, 512)
         self.fc2 = nn.Linear(512, num_classes)
-    
+
     def forward(self, x):
         x = F.relu(F.max_pool2d(self.conv1(x), 2))
         x = F.relu(F.max_pool2d(self.conv2(x), 2))
         x = x.view(-1, 64 * 7 * 7)
         x = F.relu(self.fc1(x))
-        x = self.fc2(x)
-        return x
+        return self.fc2(x)
 
 
 @register_model('cnn_cifar')
@@ -69,15 +64,14 @@ class CNNCIFAR(BaseModel):
         self.pool = nn.MaxPool2d(2, 2)
         self.fc1 = nn.Linear(128 * 4 * 4, 512)
         self.fc2 = nn.Linear(512, num_classes)
-    
+
     def forward(self, x):
         x = self.pool(F.relu(self.conv1(x)))
         x = self.pool(F.relu(self.conv2(x)))
         x = self.pool(F.relu(self.conv3(x)))
         x = x.view(-1, 128 * 4 * 4)
         x = F.relu(self.fc1(x))
-        x = self.fc2(x)
-        return x
+        return self.fc2(x)
 
 
 @register_model('ann')
@@ -88,39 +82,39 @@ class ANN(BaseModel):
         self.fc2 = nn.Linear(hidden_dim, hidden_dim)
         self.fc3 = nn.Linear(hidden_dim, hidden_dim)
         self.fc4 = nn.Linear(hidden_dim, output_dim)
-    
+
     def forward(self, x):
         x = x.view(x.size(0), -1)
         x = torch.sigmoid(self.fc1(x))
         x = torch.sigmoid(self.fc2(x))
         x = torch.sigmoid(self.fc3(x))
-        x = torch.sigmoid(self.fc4(x))
-        return x
+        return self.fc4(x)
 
 
 def get_model(args, model_name=None):
-    model_name = model_name or args.model
-    
+    model_name = model_name or getattr(args, 'model', 'mlp')
+
     if model_name not in MODEL_REGISTRY:
-        raise ValueError(f"Unknown model: {model_name}")
-    
+        available = ', '.join(MODEL_REGISTRY.keys())
+        raise ValueError(f"Unknown model '{model_name}'. Available: {available}")
+
     model_class = MODEL_REGISTRY[model_name]
-    
+
     if model_name == 'mlp':
         return model_class(
-            input_dim=args.input_dim if hasattr(args, 'input_dim') else 784,
-            hidden_dim=args.hidden_dim if hasattr(args, 'hidden_dim') else 256,
-            output_dim=args.num_classes if hasattr(args, 'num_classes') else 10
+            input_dim=getattr(args, 'input_dim', 784),
+            hidden_dim=getattr(args, 'hidden_dim', 256),
+            output_dim=getattr(args, 'num_classes', 10)
         )
     elif model_name == 'cnn':
-        return model_class(num_classes=args.num_classes if hasattr(args, 'num_classes') else 10)
+        return model_class(num_classes=getattr(args, 'num_classes', 10))
     elif model_name == 'cnn_cifar':
-        return model_class(num_classes=args.num_classes if hasattr(args, 'num_classes') else 10)
+        return model_class(num_classes=getattr(args, 'num_classes', 10))
     elif model_name == 'ann':
         return model_class(
-            input_dim=args.input_dim if hasattr(args, 'input_dim') else 28,
-            hidden_dim=args.hidden_dim if hasattr(args, 'hidden_dim') else 20,
-            output_dim=args.output_dim if hasattr(args, 'output_dim') else 1
+            input_dim=getattr(args, 'input_dim', 28),
+            hidden_dim=getattr(args, 'hidden_dim', 20),
+            output_dim=getattr(args, 'output_dim', 1)
         )
-    
+
     return model_class()

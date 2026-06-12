@@ -1,253 +1,238 @@
 # Federated Learning Framework
 
-一个模块化、可扩展的联邦学习框架，支持 FedAvg 和 FedProx 算法，支持多种公开数据集和自定义数据。
+一个基于策略模式（Strategy Pattern）的联邦学习框架。核心思想是将联邦学习的训练逻辑和聚合逻辑抽象成可插拔的策略模块，新增算法只需添加策略文件，无需修改核心代码。
 
-## 📁 项目结构
+## 架构概览
+
+```
+┌────────────────────────────────────────────────────┐
+│                   run.py (入口)                     │
+│     --algorithm  |  --config yaml  | --lr ...      │
+└──────────────────────────┬─────────────────────────┘
+                           ▼
+              ┌────────────────────────┐
+              │  core/runner.py         │
+              │  FederatedRunner        │
+              │  (联邦学习流程骨架)     │
+              └────────────────────────┘
+                           │
+        ┌──────────────────┼──────────────────┐
+        ▼                  ▼                  ▼
+   core/client.py    core/server.py    core/config.py
+  (本地训练执行)    (调度+聚合)      (YAML配置加载)
+                           │
+                  ┌────────┴────────┐
+                  ▼                 ▼
+           strategies/        strategies/
+           trainStrategies/  aggStrategies/
+           ├─ basic.py       ├─ weighted_avg.py
+           └─ proximal.py    └─ (添加新文件=新增算法)
+```
+
+**关键设计点**：一个算法 = 训练策略 + 聚合策略 的组合。新增算法只需在 `strategies/` 下添加一个 Python 文件，无需修改 `core/`。
+
+## 快速开始
+
+### 一键运行
+
+```bash
+# 使用 YAML 配置文件（推荐）
+python run.py --config fl_framework/configs/fedavg.yaml
+python run.py --config fl_framework/configs/fedprox.yaml
+
+# 通过 --algorithm 自动匹配配置
+python run.py --algorithm fedavg
+python run.py --algorithm fedprox
+
+# 命令行覆盖参数
+python run.py --algorithm fedprox --r 20 --E 2 --K 10 --mu 0.01 --lr 0.01
+```
+
+### 所有参数
+
+| 参数 | 说明 |
+|------|------|
+| `--config` | YAML 配置文件路径 |
+| `--algorithm` | 算法：`fedavg` / `fedprox` |
+| `--dataset` | 数据集：`mnist` / `cifar10` / `custom` |
+| `--model` | 模型：`mlp` / `cnn` / `cnn_cifar` / `ann` |
+| `--K` | 客户端总数 |
+| `--C` | 每轮采样率 (0-1) |
+| `--r` | 通信轮数 |
+| `--E` | 本地训练轮数 |
+| `--B` | 本地批次大小 |
+| `--lr` | 学习率 |
+| `--mu` | FedProx 近端项系数 |
+| `--optimizer` | 优化器：`adam` / `sgd` |
+| `--task_type` | 任务：`classification` / `regression` |
+| `--save_model` | 保存模型 |
+| `--seed` | 随机种子 |
+| `--num_workers` | 数据加载线程数 |
+
+## 目录结构
 
 ```
 /workspace/
-├── fl_framework/           # 核心框架模块
-│   ├── __init__.py         # 模块导出
-│   ├── base.py             # 联邦学习基类
-│   ├── fedavg.py           # FedAvg 算法实现
-│   ├── fedprox.py          # FedProx 算法实现
-│   ├── datasets.py         # 数据集管理模块
-│   ├── models.py           # 模型注册表
-│   ├── trainers.py         # 训练器模块
-│   ├── args.py             # 参数解析器
-│   └── utils.py            # 工具函数
-├── main.py                 # 一键训练入口
-└── README.md               # 项目文档
+├── run.py                        # 一键启动入口
+├── fl_framework/
+│   ├── core/                     # 核心组件（无需修改）
+│   │   ├── runner.py             # FederatedRunner
+│   │   ├── client.py             # 客户端执行
+│   │   ├── server.py             # 服务器调度/聚合
+│   │   └── config.py             # YAML配置加载
+│   │
+│   ├── strategies/               # 策略层（扩展点）
+│   │   ├── base.py               # TrainStrategy / AggStrategy 接口
+│   │   ├── registry.py           # 策略自动发现
+│   │   ├── trainStrategies/
+│   │   │   ├── basic.py          # FedAvg 训练
+│   │   │   └── proximal.py       # FedProx 训练
+│   │   └── aggStrategies/
+│   │       └── weighted_avg.py   # 加权平均聚合
+│   │
+│   ├── configs/                  # 算法配置文件
+│   │   ├── fedavg.yaml
+│   │   └── fedprox.yaml
+│   │
+│   ├── datasets.py               # 数据集加载
+│   ├── models.py                 # 模型定义
+│   └── utils.py                  # 工具函数
+└── README.md
 ```
 
-## 🚀 快速开始
+## 如何扩展新算法
 
-### 安装依赖
+添加新联邦学习算法（如 FedNova、SCAFFOLD），**只需两步**：
 
-```bash
-pip install torch torchvision numpy pandas scikit-learn tqdm
-```
+### 步骤 1：添加训练策略（如需要特殊损失）
 
-### 一键启动训练
-
-使用默认配置（MNIST + FedAvg + MLP）：
-
-```bash
-python main.py
-```
-
-使用 FedProx 算法：
-
-```bash
-python main.py --algorithm fedprox --mu 0.01
-```
-
-使用 CIFAR-10 数据集：
-
-```bash
-python main.py --dataset cifar10 --model cnn_cifar --num_classes 10
-```
-
-## ⚙️ 配置参数
-
-### 算法设置
-| 参数 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `--algorithm` | str | fedavg | 算法选择: fedavg/fedprox |
-
-### 数据集设置
-| 参数 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `--dataset` | str | mnist | 数据集: mnist/cifar10/femnist/custom |
-| `--data_dir` | str | ./data | 数据存储目录 |
-
-### 模型设置
-| 参数 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `--model` | str | mlp | 模型: mlp/cnn/cnn_cifar/ann |
-| `--input_dim` | int | 784 | 输入维度 |
-| `--hidden_dim` | int | 256 | 隐藏层维度 |
-| `--num_classes` | int | 10 | 类别数（分类任务） |
-| `--output_dim` | int | 1 | 输出维度（回归任务） |
-
-### 联邦学习设置
-| 参数 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `--K` | int | 10 | 客户端总数 |
-| `--C` | float | 0.5 | 每轮采样率 |
-| `--r` | int | 10 | 通信轮数 |
-| `--E` | int | 5 | 本地训练轮数 |
-| `--B` | int | 32 | 本地批次大小 |
-
-### 优化器设置
-| 参数 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `--optimizer` | str | adam | 优化器: adam/sgd/rmsprop |
-| `--lr` | float | 0.01 | 学习率 |
-| `--weight_decay` | float | 1e-4 | 权重衰减 |
-| `--step_size` | int | 10 | 学习率衰减步长 |
-| `--gamma` | float | 0.1 | 学习率衰减因子 |
-
-### FedProx 专用
-| 参数 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `--mu` | float | 0.01 | 近端项系数 |
-
-### 任务类型
-| 参数 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `--task_type` | str | classification | 任务类型: classification/regression |
-
-### 输出设置
-| 参数 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `--save_model` | flag | False | 是否保存模型 |
-| `--model_path` | str | ./models | 模型保存目录 |
-
-## 📊 支持的数据集
-
-### 内置数据集（自动下载）
-- **MNIST**: 手写数字识别数据集
-- **CIFAR-10**: 图像分类数据集
-- **FEMNIST**: 联邦学习专用手写数据集
-
-### 自定义数据集
-
-1. 将数据保存为 CSV 格式，每行最后一列为标签
-2. 设置参数: `--dataset custom --data_dir /path/to/data`
-3. 数据文件命名格式: `client_0.csv`, `client_1.csv`, ... 或直接 `data.csv`
-
-## 🧠 支持的模型
-
-| 模型名称 | 适用场景 | 输入要求 |
-|----------|----------|----------|
-| `mlp` | 通用全连接网络 | 平展向量 |
-| `cnn` | MNIST 图像 | 1x28x28 |
-| `cnn_cifar` | CIFAR-10 图像 | 3x32x32 |
-| `ann` | 回归任务 | 任意维度 |
-
-## 🔄 支持的算法
-
-### FedAvg
-经典联邦平均算法，客户端本地训练后，服务器按数据量加权聚合。
-
-### FedProx
-在本地损失函数中加入近端项，解决数据异质性问题：
-
-```
-Loss = L(w) + (mu/2) * ||w - w_global||^2
-```
-
-## 📈 使用示例
-
-### 示例1: FedAvg + MNIST + MLP
-
-```bash
-python main.py \
-  --algorithm fedavg \
-  --dataset mnist \
-  --model mlp \
-  --K 10 \
-  --C 0.5 \
-  --r 10 \
-  --E 5 \
-  --lr 0.01 \
-  --save_model
-```
-
-### 示例2: FedProx + CIFAR-10 + CNN
-
-```bash
-python main.py \
-  --algorithm fedprox \
-  --dataset cifar10 \
-  --model cnn_cifar \
-  --num_classes 10 \
-  --K 5 \
-  --C 1.0 \
-  --r 20 \
-  --E 10 \
-  --mu 0.1 \
-  --lr 0.001
-```
-
-### 示例3: 回归任务 + 自定义数据
-
-```bash
-python main.py \
-  --algorithm fedprox \
-  --dataset custom \
-  --data_dir ./my_data \
-  --model ann \
-  --input_dim 28 \
-  --output_dim 1 \
-  --task_type regression \
-  --K 10 \
-  --r 30 \
-  --E 10 \
-  --mu 0.01
-```
-
-## 🔌 扩展指南
-
-### 添加新算法
-
-1. 在 `fl_framework/` 下创建新文件（如 `fednew.py`）
-2. 继承 `BaseFed` 基类并实现 `aggregation` 方法
-3. 在 `fl_framework/__init__.py` 中导出
-4. 在 `trainers.py` 中添加对应的训练函数
+在 `fl_framework/strategies/trainStrategies/` 下创建 `fednova.py`：
 
 ```python
-# fl_framework/fednew.py
-from .base import BaseFed
+from ..base import TrainStrategy
 
-class FedNew(BaseFed):
-    def __init__(self, args, model):
-        super().__init__(args, model)
-        # 自定义初始化
-    
-    def aggregation(self, selected_clients):
+
+class FedNovaTrainStrategy(TrainStrategy):
+    name = "fednova"
+
+    def __init__(self, config=None):
+        super().__init__(config)
+        self.eta = self.config.get('eta', 1.0)
+
+    def compute_loss(self, loss_fn, output, target, model, global_model):
+        # 实现自定义损失计算
+        return loss_fn(output, target)
+```
+
+### 步骤 2：添加聚合策略（如需要特殊聚合）
+
+在 `fl_framework/strategies/aggStrategies/` 下创建 `fednova.py`：
+
+```python
+import copy
+import torch
+from ..base import AggStrategy
+
+
+class FedNovaAggStrategy(AggStrategy):
+    name = "fednova"
+
+    def aggregate(self, global_model, client_models, client_sizes, device):
         # 实现自定义聚合逻辑
-        pass
+        aggregated = copy.deepcopy(global_model)
+        # ... 自定义逻辑 ...
+        return aggregated
 ```
 
-### 添加新数据集
+### 步骤 3：创建配置文件
 
-1. 在 `datasets.py` 中创建新类并使用 `@register_dataset` 装饰器
-2. 实现 `load_data` 方法
+在 `fl_framework/configs/` 下创建 `fednova.yaml`：
 
-```python
-@register_dataset('my_dataset')
-class MyDataset(BaseDataset):
-    def load_data(self):
-        # 加载数据逻辑
-        self.data = ...
-        self.targets = ...
+```yaml
+algorithm: fednova
+name: Federated Normalized Averaging
+dataset: mnist
+model: mlp
+K: 5
+C: 0.5
+r: 20
+E: 2
+B: 32
+lr: 0.01
+optimizer: adam
+task_type: classification
+num_workers: 0
+seed: 42
+device: auto
+
+train_strategy:
+  type: fednova    # 使用新训练策略
+  eta: 1.0
+
+agg_strategy:
+  type: fednova    # 使用新聚合策略
+
+data_dir: ./data
+save_model: false
+model_path: ./models
 ```
 
-### 添加新模型
+### 步骤 4：运行
 
-1. 在 `models.py` 中创建新类并使用 `@register_model` 装饰器
-2. 继承 `BaseModel` 基类
-
-```python
-@register_model('my_model')
-class MyModel(BaseModel):
-    def __init__(self, ...):
-        super().__init__()
-        # 定义网络结构
-    
-    def forward(self, x):
-        # 前向传播逻辑
-        return x
+```bash
+python run.py --config fl_framework/configs/fednova.yaml
 ```
 
-## 📁 输出文件
+**就是这样**，无需修改 `core/` 中的任何代码！策略会被 `registry.py` 自动发现并注册。
 
-- `logs/fl_training.log`: 训练日志
-- `results/results.json`: 测试结果
-- `models/`: 保存的模型文件（需开启 `--save_model`）
+## 自定义数据集
 
-## 📝 许可证
+将 CSV 文件放在 `data/` 目录下，然后：
 
-MIT License
+```yaml
+# custom.yaml
+algorithm: fedprox
+dataset: custom
+data_dir: ./data
+model: ann
+input_dim: 28
+output_dim: 1
+task_type: regression
+# ...
+```
+
+```bash
+python run.py --config fl_framework/configs/custom.yaml
+```
+
+CSV 格式：每行最后一列为标签，其余为特征。
+
+## 测试结果（MNIST, 5 client, 3 rounds, 1 epoch）
+
+| 算法 | 训练策略 | 聚合策略 | 准确率 |
+|------|----------|----------|--------|
+| FedAvg | basic | weighted_avg | ~94% |
+| FedProx (mu=0.1) | proximal | weighted_avg | ~93% |
+
+## 核心模块说明
+
+### core/runner.py
+定义联邦学习流程：`选择客户端 → 分发模型 → 本地训练 → 聚合模型 → 评估`。算法相关的逻辑通过策略接口调用，不写死具体算法。
+
+### core/client.py
+每个客户端的本地训练执行器。它**不关心**具体算法，只是调用 TrainStrategy.compute_loss()。
+
+### core/server.py
+负责客户端调度和模型聚合。聚合逻辑通过 AggStrategy.aggregate() 调用。
+
+### strategies/base.py
+定义 TrainStrategy 和 AggStrategy 两个接口类。新算法只需继承这两个接口并实现对应方法。
+
+### strategies/registry.py
+自动扫描 `trainStrategies/` 和 `aggStrategies/` 目录，注册所有实现了策略接口的类。
+
+## 依赖
+
+```bash
+pip install torch torchvision pyyaml
+```

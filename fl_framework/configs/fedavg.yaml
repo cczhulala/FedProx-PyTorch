@@ -1,0 +1,35 @@
+algorithm: fedavg
+name: Federated Averaging
+
+dataset: mnist
+model: mlp
+num_classes: 10
+input_dim: 784
+hidden_dim: 256
+
+K: 5
+C: 0.5
+r: 5
+E: 1
+B: 32
+
+lr: 0.01
+weight_decay: 0.0001
+optimizer: adam
+
+task_type: classification
+num_workers: 0
+eval_interval: 5
+seed: 42
+device: auto
+
+train_strategy:
+  type: basic
+
+agg_strategy:
+  type: weighted_avg
+  weighted_by: data_size
+
+data_dir: ./data
+save_model: false
+model_path: ./models

@@ -1,5 +1,5 @@
 {
-    "global": {
-        "accuracy": 0.9282
-    }
+    "accuracy": 0.9324,
+    "loss": 0.21874946533441544,
+    "samples": 10000
 }

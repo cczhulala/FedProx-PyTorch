@@ -167,30 +167,59 @@ def split_dataset_for_clients(dataset, num_clients, args):
 
 
 def partition_data(args):
-    train_dataset = get_dataset(args, args.dataset, train=True)
-    test_dataset = get_dataset(args, args.dataset, train=False)
-    
-    train_partitions = split_dataset_for_clients(train_dataset, args.K, args)
-    test_partitions = split_dataset_for_clients(test_dataset, args.K, args)
-    
+    return partition_data_for_clients(args)
+
+
+def partition_data_for_clients(args):
+    """
+    Create partitioned data loaders for each federated client.
+
+    Args:
+        args: configuration object containing dataset, K, B, num_workers, seed
+
+    Returns:
+        list of dicts, each with keys 'train', 'test', 'data_size'
+    """
+    dataset_name = getattr(args, 'dataset', 'mnist')
+    num_clients = getattr(args, 'K', 5)
+    batch_size = getattr(args, 'B', 32)
+    num_workers = getattr(args, 'num_workers', 0)
+    seed = getattr(args, 'seed', 42)
+
+    train_dataset = get_dataset(args, dataset_name, train=True)
+    test_dataset = get_dataset(args, dataset_name, train=False)
+
+    train_partitions = _split_evenly(train_dataset, num_clients, seed)
+    test_partitions = _split_evenly(test_dataset, num_clients, seed)
+
     client_data = []
-    for i in range(args.K):
+    for i in range(num_clients):
         train_loader = DataLoader(
             train_partitions[i],
-            batch_size=args.B,
+            batch_size=batch_size,
             shuffle=True,
-            num_workers=args.num_workers if hasattr(args, 'num_workers') else 0
+            num_workers=num_workers
         )
         test_loader = DataLoader(
             test_partitions[i],
-            batch_size=args.B,
+            batch_size=batch_size,
             shuffle=False,
-            num_workers=args.num_workers if hasattr(args, 'num_workers') else 0
+            num_workers=num_workers
         )
         client_data.append({
             'train': train_loader,
             'test': test_loader,
             'data_size': len(train_partitions[i])
         })
-    
+
     return client_data
+
+
+def _split_evenly(dataset, num_clients, seed=42):
+    total_size = len(dataset)
+    sizes = [total_size // num_clients] * num_clients
+    sizes[-1] += total_size % num_clients
+    return random_split(
+        dataset, sizes,
+        generator=torch.Generator().manual_seed(seed)
+    )
